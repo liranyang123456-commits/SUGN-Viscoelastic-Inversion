@@ -1,0 +1,115 @@
+{
+ "frozen": "2026-12-28",
+ "protocol": "Amendment 2",
+ "pool": "r2 (8192 train / 256 val conditions)",
+ "ours": {
+  "name": "KUGN",
+  "run": "runs2/c_d3w2",
+  "h": 128,
+  "K": 8,
+  "wd": 0.2,
+  "drop": 0.3,
+  "dc": false,
+  "lr": 0.002,
+  "epochs": 80,
+  "batch": 64,
+  "chosen_by": "lowest seed-11 validation objective of 6 candidates; c_d2w1dc (0.20603) ties c_d3w2 (0.20598), simpler kept"
+ },
+ "baselines": {
+  "tfno_official": {
+   "run": "runs2/r2_tfno_h128wd",
+   "hidden": 128,
+   "wd": 0.03,
+   "modes": [
+    6,
+    4
+   ],
+   "layers": 4,
+   "chosen_by": "lowest seed-11 validation of 4 candidates"
+  },
+  "fno_official": {
+   "run": "runs2/r2_fno_h128wd",
+   "hidden": 128,
+   "wd": 0.03,
+   "modes": [
+    6,
+    4
+   ],
+   "layers": 4,
+   "chosen_by": "lowest seed-11 validation of 4 candidates"
+  },
+  "earlier_arms": "models_old_r2 (archived recipe, r2 pool)",
+  "comparators": "comparators2/ (archived code; disp_dnn trained on r2 pool)"
+ },
+ "validation": {
+  "kugn": {
+   "c_base": {
+    "11": 0.2118338644504547
+   },
+   "c_d1": {
+    "11": 0.21072152256965637
+   },
+   "c_d1dc": {
+    "11": 0.21007253229618073
+   },
+   "c_d2w1": {
+    "11": 0.20666135847568512
+   },
+   "c_d2w1dc": {
+    "11": 0.20602825284004211
+   },
+   "c_d3w2": {
+    "11": 0.20598241686820984,
+    "23": 0.20595359802246094,
+    "37": 0.20507892966270447
+   }
+  },
+  "tfno": {
+   "r2_tfno_h64": {
+    "11": 0.2384430170059204,
+    "23": 0.2352452278137207,
+    "37": 0.236713707447052
+   },
+   "r2_tfno_h128": {
+    "11": 0.24049413204193115
+   },
+   "r2_tfno_h64wd": {
+    "11": 0.23970970511436462
+   },
+   "r2_tfno_h128wd": {
+    "11": 0.23747646808624268,
+    "23": 0.2391602098941803,
+    "37": 0.23557694256305695
+   }
+  },
+  "fno": {
+   "r2_fno_h64": {
+    "11": 0.24705740809440613,
+    "23": 0.24366097152233124,
+    "37": 0.24932551383972168
+   },
+   "r2_fno_h128": {
+    "11": 0.23835062980651855
+   },
+   "r2_fno_h64wd": {
+    "11": 0.24432891607284546
+   },
+   "r2_fno_h128wd": {
+    "11": 0.23416000604629517,
+    "23": 0.23408368229866028,
+    "37": 0.2371932566165924
+   }
+  }
+ },
+ "files": {
+  "runs2/c_d3w2/seed11.pt": "479759ade6850117dfb7cb213ba157ea0e0048ed2f2d5812db38e0c53e2e002a",
+  "runs2/c_d3w2/seed23.pt": "d8674131dfb55195763db2c1a98a73a642efbfb0b89efe80a3b8cb698f50ff52",
+  "runs2/c_d3w2/seed37.pt": "87ca17027ddd8c51880076cda629988d91a7d8e8f6af4e7981d0e86f03af74c8",
+  "runs2/r2_tfno_h128wd/seed11.pt": "b2cba18fa90098ce7595c9b7f1c9e51ba966fbf922401c35c6726264836e3442",
+  "runs2/r2_tfno_h128wd/seed23.pt": "299fe5258f60399a85fa405ed8269848e13823eeded735097bf959194557bf9e",
+  "runs2/r2_tfno_h128wd/seed37.pt": "94c044766827677b6534fe454ac27e9657db6b64f499787139b74480f82c0afa",
+  "runs2/r2_fno_h128wd/seed11.pt": "01c907b49ee14eb107b8d989131b349b2e521f77f0d5a0270d2e14757c7b45be",
+  "runs2/r2_fno_h128wd/seed23.pt": "31d36db3b7bb96011e75b76271e36e77875a5599f617691caf0a89a6602e5a8d",
+  "runs2/r2_fno_h128wd/seed37.pt": "c98fd24919946e1d85fea208b48d828701e55c5c7666cf86c2e56202093de226"
+ }
+}
