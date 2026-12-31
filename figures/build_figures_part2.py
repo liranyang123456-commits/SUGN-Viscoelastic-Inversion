@@ -305,10 +305,10 @@ def build_fig3():
                 '(d) Classical inversions: Viscosity gain (full scale)',
                 r'$\Delta A_\eta$ (pp)')
 
-    # Reference badge in (a)
+    # Clean hairline reference note in (a)
     axL_E.text(0.98, 0.96, 'Frozen SUGN ref.\n' + r'$A_E = 5.99\%$' + '\n' + r'$A_\eta = 11.26\%$',
                transform=axL_E.transAxes, ha='right', va='top', fontsize=6.0,
-               bbox=dict(boxstyle='round,pad=0.3', fc=TEAL_LT, ec=TEAL, lw=0.7), color=NAVY)
+               bbox=dict(boxstyle='square,pad=0.3', fc='white', ec='#64748B', lw=0.6), color=INK)
 
     # (e) Cross-round progression R1 -> R2 -> R3
     rounds = ['R1 (T1)\n1,024 surf.', 'R2 (T2)\n8,192 rand.', 'R3 (T3)\nMatched cap.']
@@ -615,8 +615,8 @@ def build_fig5():
     axA.grid(axis='x', color=GRID, lw=0.5)
     axA.spines[['top', 'right']].set_visible(False)
     axA.tick_params(axis='y', length=0)
-    axA.text(14.5, 2.2, '3-seed check:\nNo GN dirs: -0.3e-3\nNo misfit: +1.4e-3\n(negligible vs scale token)',
-             fontsize=5.9, bbox=dict(boxstyle='round,pad=0.35', fc=TEAL_LT, ec=TEAL, lw=0.7), color=NAVY)
+    axA.text(14.5, 2.2, '3-seed check:\nNo GN dirs: -0.3e-3\nNo misfit: +1.4e-3\n(small vs. scale token)',
+             fontsize=5.9, bbox=dict(boxstyle='square,pad=0.32', fc='white', ec='#64748B', lw=0.6), color=INK)
 
     # (b) 5-seed selective risk-coverage curve on T3
     covs = np.array([50, 80, 90, 100])
@@ -635,9 +635,9 @@ def build_fig5():
     axB.set_ylabel('Mean percentage error (%)', fontsize=7.0)
     axB.set_title('(b) Selective risk–coverage (5-seed SUGN)', loc='left', fontsize=8.0, fontweight='bold', color=NAVY, pad=6)
     axB.legend(loc='upper left', frameon=True, facecolor='white', edgecolor=BORDER, fontsize=6.0)
-    axB.text(0.97, 0.06, r'Patch $\pm 1.96\sigma$ coverage: 39.6%' + '\n(effective ranker, not calibrated CI)',
+    axB.text(0.97, 0.06, r'Patch $\pm 1.96\sigma$ coverage: 39.6%' + '\n(ranker only, not calibrated CI)',
              transform=axB.transAxes, ha='right', va='bottom', fontsize=5.5,
-             bbox=dict(boxstyle='round,pad=0.28', fc=TERRA_LT, ec=TERRA, lw=0.65), color=TERRA)
+             bbox=dict(boxstyle='square,pad=0.28', fc='white', ec='#64748B', lw=0.6), color=INK2)
     axB.grid(True, color=GRID, lw=0.5)
     axB.spines[['top', 'right']].set_visible(False)
 
@@ -648,13 +648,8 @@ def build_fig5():
 # FIGURE 6: 3D Curved-Surface Qualitative Maps on Fixed Surface 23000
 # =============================================================================
 def section_hdr(bg, x, y, badge, title, right_txt='', color=NAVY):
-    bw = 0.019
-    bg.add_patch(FancyBboxPatch((x, y - 0.007), bw, 0.017, boxstyle='round,pad=0.001,rounding_size=0.003',
-                                fc=color, ec='none', zorder=5))
-    bg.text(x + bw * 0.5, y + 0.0015, badge, color='white', fontsize=7.5, fontweight='bold', ha='center', va='center', zorder=6)
-    bg.text(x + bw + 0.007, y + 0.0015, title, color=INK, fontsize=7.9, fontweight='bold', ha='left', va='center', zorder=6)
-    if right_txt:
-        bg.text(0.986, y + 0.0015, right_txt, color=INK2, fontsize=6.2, ha='right', va='center', zorder=6)
+    lbl = f'({badge.lower()}) {title}'
+    bg.text(x, y + 0.001, lbl, color=INK, fontsize=8.0, fontweight='bold', ha='left', va='center', zorder=6)
 
 
 def _pred_edges(theta: np.ndarray) -> np.ndarray:
@@ -679,9 +674,8 @@ def build_fig6():
     bg.plot([0.012, 0.988], [0.782, 0.782], color=BORDER, lw=0.8)
     bg.plot([0.012, 0.988], [0.352, 0.352], color=BORDER, lw=0.8)
 
-    # --- PANEL A: Stereo endoscopic frames -> 3D creep -> Coarse Init -> SUGN ---
-    section_hdr(bg, 0.012, 0.979, 'A', 'Stereo endoscopy, 3D creep, and lesion recovery (Surface 23000, Inclusion, f4 at 150 ms)',
-                'Exact T3 renders · peak |u| = 0.155 mm', NAVY)
+    # --- (a) Stereo endoscopic frames -> 3D creep -> Coarse Init -> SUGN ---
+    section_hdr(bg, 0.012, 0.979, 'a', 'Stereo endoscopy, 3D creep, and lesion recovery (Surface 23000, inclusion, f4 at 150 ms)')
     for i_e, (im_e, uv_e, ttl, flow) in enumerate([(imL, uvL, 'Left eye + flow (×18)', True), (imR, uvR, 'Right eye (+glare)', False)]):
         axE = fig.add_axes([0.018 + i_e * 0.214, 0.799, 0.198, 0.156], frameon=False)
         axE.imshow(im_e)
@@ -729,8 +723,7 @@ def build_fig6():
 
 
 def _fig6_panel_bc(fig, bg, z23, C, pred_npz):
-    section_hdr(bg, 0.012, 0.761, 'B', '3D constitutive recovery across all six pattern families (Surface 23000, 4 mm, 2 mm band)',
-                'White contour = true lesion boundary', TEAL)
+    section_hdr(bg, 0.012, 0.761, 'b', '3D constitutive recovery across six pattern families (Surface 23000, 4 mm, 2 mm band; white = true boundary)')
     fams = [('023000_0_2', 'inclusion', 'Inclusion'), ('023000_1_2', 'islands', 'Two islands'),
             ('023000_2_2', 'voronoi', 'Voronoi'), ('023000_3_2', 'nested', 'Nested*'),
             ('023000_4_2', 'weak', 'Weak*'), ('023000_5_2', 'uniform', 'Uniform')]
@@ -767,9 +760,8 @@ def _fig6_panel_bc(fig, bg, z23, C, pred_npz):
         cb = fig.colorbar(plt.cm.ScalarMappable(mcolors.Normalize(lo, hi), cmap), cax=cax)
         cb.set_ticks(ticks); cb.ax.tick_params(labelsize=5.7, length=1.6, pad=1.5); cax.set_title(ttl, fontsize=5.8, pad=6, fontweight='bold', color=NAVY)
 
-    # --- PANEL C: Head-to-head 3D spatial & interface-edge comparison ---
-    section_hdr(bg, 0.012, 0.332, 'C', 'Head-to-head 3D lesion boundary & false-edge comparison (coral = flagged edge, threshold 0.16)',
-                'All edges match sealed T3 score', '#D94826')
+    # --- (c) Head-to-head 3D spatial & interface-edge comparison ---
+    section_hdr(bg, 0.012, 0.332, 'c', '3D interface recovery and false-edge comparison (coral = flagged edge, threshold 0.16)')
     colsC = [(None, 'Ground Truth'), ('kugn', 'SUGN (ours)'), ('graph_wide', 'Wide Graph'),
              ('fno_official', 'FNO (192)'), ('disp_dnn', 'Disp. DNN'), ('tv', 'Total Variation')]
     rowsC = [('023000_0_2', 'inclusion', 'Inclusion\n(11 true edges)'),

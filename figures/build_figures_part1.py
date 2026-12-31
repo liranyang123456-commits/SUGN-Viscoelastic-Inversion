@@ -219,13 +219,8 @@ def draw_iso_box(ax, x, y, w, h, dx, dy, fc_f, fc_t, fc_s, ec=NAVY, lw=0.65, z=4
 
 
 def section_title(bg, x, y, badge, title, right_note='', color=NAVY):
-    bw = 0.020
-    bg.add_patch(FancyBboxPatch((x, y - 0.011), bw, 0.025, boxstyle='round,pad=0.001,rounding_size=0.004',
-                                fc=color, ec='none', zorder=5))
-    bg.text(x + bw * 0.5, y + 0.0015, badge, color='white', fontsize=7.6, fontweight='bold', ha='center', va='center', zorder=6)
-    bg.text(x + bw + 0.008, y + 0.0015, title, color=INK, fontsize=8.2, fontweight='bold', ha='left', va='center', zorder=6)
-    if right_note:
-        bg.text(right_note[0], y + 0.0015, right_note[1], color=INK2, fontsize=6.4, ha='right', va='center', zorder=6)
+    lbl = f'({badge.lower()}) {title}'
+    bg.text(x, y + 0.001, lbl, color=INK, fontsize=8.1, fontweight='bold', ha='left', va='center', zorder=6)
 
 
 def draw_graph_glyph(ax, cx, cy, r, mode):
@@ -299,33 +294,30 @@ def build_fig1():
     bg.plot([0.742, 0.742], [0.515, 0.975], color=RULE, lw=0.75, zorder=1)
     bg.plot([0.525, 0.525], [0.025, 0.475], color=RULE, lw=0.75, zorder=1)
 
-    # --- A: Clinical 3D Laparoscopic Palpation Scene ---
-    section_title(bg, 0.012, 0.962, 'A', 'Palpation scene', '', NAVY)
-    axA = fig.add_axes([0.012, 0.520, 0.336, 0.415], frameon=False)
+    # --- (a) Clinical 3D Laparoscopic Palpation Scene ---
+    section_title(bg, 0.012, 0.962, 'a', 'Palpation geometry')
+    axA = fig.add_axes([0.012, 0.518, 0.336, 0.420], frameon=False)
     img = np.asarray(Image.open(ROOT / 'assets' / 'scene_laparoscopy_3d.png').convert('RGB'))
     hs, ws, _ = img.shape
     crop = img[int(0.03 * hs):int(0.95 * hs), int(0.02 * ws):int(0.97 * ws)]
     axA.imshow(crop); axA.set(xlim=(0, crop.shape[1]), ylim=(crop.shape[0], 0)); axA.axis('off')
     cw, ch = crop.shape[1], crop.shape[0]
-    pk = dict(boxstyle='round,pad=0.18', fc='white', ec=NAVY, lw=0.65, alpha=0.94)
+    pk = dict(boxstyle='square,pad=0.18', fc='white', ec='#334155', lw=0.55, alpha=0.92)
     axA.annotate('200 Hz IMU', xy=(0.24*cw, 0.16*ch), xytext=(0.48*cw, 0.09*ch),
-                 fontsize=6.4, fontweight='bold', color=NAVY, ha='center', va='center', bbox=pk,
-                 arrowprops=dict(arrowstyle='->', color=NAVY, lw=0.9))
+                 fontsize=6.3, fontweight='bold', color=INK, ha='center', va='center', bbox=pk,
+                 arrowprops=dict(arrowstyle='->', color='#334155', lw=0.85))
     axA.annotate('Stereo scope', xy=(0.30*cw, 0.44*ch), xytext=(0.18*cw, 0.79*ch),
-                 fontsize=6.2, fontweight='bold', color=STEEL, ha='center', va='center',
-                 bbox=dict(boxstyle='round,pad=0.16', fc='white', ec=STEEL, lw=0.6, alpha=0.94),
-                 arrowprops=dict(arrowstyle='->', color=STEEL, lw=0.85))
+                 fontsize=6.2, fontweight='bold', color=INK, ha='center', va='center', bbox=pk,
+                 arrowprops=dict(arrowstyle='->', color='#334155', lw=0.85))
     axA.annotate('Probe $f_1$–$f_4$', xy=(0.66*cw, 0.56*ch), xytext=(0.82*cw, 0.17*ch),
-                 fontsize=6.2, fontweight='bold', color=CORAL, ha='center', va='center',
-                 bbox=dict(boxstyle='round,pad=0.16', fc='white', ec=CORAL, lw=0.65, alpha=0.94),
-                 arrowprops=dict(arrowstyle='->', color=CORAL, lw=0.85))
+                 fontsize=6.2, fontweight='bold', color=INK, ha='center', va='center', bbox=pk,
+                 arrowprops=dict(arrowstyle='->', color='#334155', lw=0.85))
     axA.annotate('Subsurface\nlesion', xy=(0.56*cw, 0.73*ch), xytext=(0.80*cw, 0.87*ch),
-                 fontsize=6.2, fontweight='bold', color=TEAL, ha='center', va='center',
-                 bbox=dict(boxstyle='round,pad=0.16', fc='white', ec=TEAL, lw=0.65, alpha=0.94),
-                 arrowprops=dict(arrowstyle='->', color=TEAL, lw=0.85))
+                 fontsize=6.2, fontweight='bold', color=INK, ha='center', va='center', bbox=pk,
+                 arrowprops=dict(arrowstyle='->', color='#334155', lw=0.85))
 
-    # --- B: Rendered Stereo Endoscopic Pair + 200 Hz Gyro ---
-    section_title(bg, 0.369, 0.962, 'B', 'Stereo endoscopy & IMU', (0.732, '512×448 · 20/200 Hz'), TEAL)
+    # --- (b) Rendered Stereo Endoscopic Pair + 200 Hz Gyro ---
+    section_title(bg, 0.369, 0.962, 'b', 'Stereo endoscopy and IMU')
     for idx_e, (im_e, uv_e, lbl_e, draw_flow) in enumerate([
         (imL, uvL, 'Left eye + flow (×18)', True),
         (imR, uvR, 'Right eye (+glare)', False),
@@ -358,8 +350,8 @@ def build_fig1():
     axG.spines[['top', 'right']].set_visible(False)
     bg.text(0.550, 0.655, '200 Hz gyro · 49 tracked markers', fontsize=6.0, color=INK2, ha='center', fontweight='bold')
 
-    # --- C: 3D Creep Deformation & 72-Patch Dual Graph ---
-    section_title(bg, 0.753, 0.962, 'C', '3D creep & patch graph', '', STEEL)
+    # --- (c) 3D Creep Deformation & 72-Patch Dual Graph ---
+    section_title(bg, 0.753, 0.962, 'c', '3D creep and dual graph')
     axC3 = fig.add_axes([0.756, 0.680, 0.220, 0.245], frameon=False)
     mag_k13 = np.linalg.norm(disp_k13, axis=-1)
     mag_tri = mag_k13[TRI].mean(axis=1)
@@ -391,24 +383,23 @@ def build_fig1():
     axCg.scatter(cents[:, 0], cents[:, 1], s=7.5, c=TEAL, edgecolors='white', lw=0.25, zorder=3)
     bg.text(0.882, 0.575, '72 patches\n96 edges', fontsize=6.5, fontweight='bold', color=NAVY, va='center', ha='left', linespacing=1.35)
 
-    # --- D: SUGN Minimal-Text Visual Pipeline ---
-    section_title(bg, 0.012, 0.462, 'D', 'SUGN: 8-stage refinement', (0.512, '1.88M params'), STEEL)
-    axD = fig.add_axes([0.012, 0.026, 0.502, 0.415], frameon=False)
+    # --- (d) SUGN Minimal-Text Engineering Block Diagram ---
+    section_title(bg, 0.012, 0.464, 'd', 'SUGN refinement stage (×8, 1.88M params)')
+    axD = fig.add_axes([0.012, 0.022, 0.502, 0.422], frameon=False)
     axD.set(xlim=(0, 1), ylim=(0, 1)); axD.axis('off')
 
-    # Left: Input tensor slab (coarse init + patch graph)
-    draw_iso_box(axD, 0.022, 0.40, 0.072, 0.24, 0.022, 0.055, '#E2E8F0', '#F8FAFC', '#CBD5E1', ec=NAVY, lw=0.75, z=4)
-    axD.text(0.058, 0.52, '72×20\nPatch\ninputs', fontsize=6.0, fontweight='bold', color=NAVY, ha='center', va='center', zorder=7)
-    axD.text(0.064, 0.30, 'Coarse init', fontsize=5.8, color=INK2, ha='center', va='center', zorder=7)
-    axD.annotate('', xy=(0.165, 0.52), xytext=(0.122, 0.52), arrowprops=dict(arrowstyle='-|>', color=NAVY, lw=1.2, mutation_scale=10))
+    # Left: Input tensor block
+    axD.add_patch(Rectangle((0.018, 0.41), 0.098, 0.23, fc='#F8FAFC', ec=NAVY, lw=0.85, zorder=4))
+    axD.text(0.067, 0.525, '72×20\nPatch\ninputs', fontsize=6.0, fontweight='bold', color=INK, ha='center', va='center', zorder=7)
+    axD.text(0.067, 0.33, 'Tikhonov init', fontsize=5.7, color=INK2, ha='center', va='center', zorder=7)
+    axD.annotate('', xy=(0.170, 0.525), xytext=(0.118, 0.525), arrowprops=dict(arrowstyle='-|>', color=NAVY, lw=1.1, mutation_scale=9))
 
-    # Center: Clean white rounded stage box (no heavy tint)
-    axD.add_patch(FancyBboxPatch((0.172, 0.20), 0.618, 0.68, boxstyle='round,pad=0.008,rounding_size=0.028',
-                                 fc='white', ec=STEEL, lw=1.15, zorder=1))
-    axD.text(0.481, 0.835, 'Unrolled Stage (×8)', fontsize=7.4, fontweight='bold', color=STEEL, ha='center', va='center')
-    axD.plot([0.20, 0.76], [0.79, 0.79], color=RULE, lw=0.7, zorder=2)
+    # Center: Crisp rectilinear stage container
+    axD.add_patch(Rectangle((0.174, 0.205), 0.614, 0.675, fc='white', ec=NAVY, lw=0.95, zorder=1))
+    axD.text(0.481, 0.838, 'Unrolled graph refinement block (×8)', fontsize=7.2, fontweight='bold', color=INK, ha='center', va='center')
+    axD.plot([0.195, 0.768], [0.792, 0.792], color=RULE, lw=0.65, zorder=2)
 
-    # 4 large node-link message streams
+    # 4 node-link message streams
     streams = [
         (0.260, 'self', 'Self', STEEL),
         (0.407, 'hop1', '1-hop', TEAL),
@@ -417,55 +408,51 @@ def build_fig1():
     ]
     axD.set_aspect('auto')
     for sx, mode, lbl, col in streams:
-        # Subtle circle frame only for the icon (white bg)
-        ax_g = fig.add_axes([0.012 + (sx - 0.056) * 0.502, 0.026 + 0.495 * 0.415, 0.112 * 0.502, 0.255 * 0.415], frameon=False)
+        ax_g = fig.add_axes([0.012 + (sx - 0.056) * 0.502, 0.022 + 0.495 * 0.422, 0.112 * 0.502, 0.255 * 0.422], frameon=False)
         ax_g.set(xlim=(-1.75, 1.75), ylim=(-1.55, 1.55), aspect='equal'); ax_g.axis('off')
         draw_graph_glyph(ax_g, 0.0, 0.0, 0.95, mode)
         axD.text(sx, 0.470, lbl, fontsize=6.2, fontweight='bold', color=col, ha='center', va='top')
-        axD.annotate('', xy=(sx, 0.365), xytext=(sx, 0.422), arrowprops=dict(arrowstyle='-|>', color=col, lw=1.0, mutation_scale=8))
+        axD.annotate('', xy=(sx, 0.365), xytext=(sx, 0.422), arrowprops=dict(arrowstyle='-|>', color=col, lw=0.95, mutation_scale=8))
 
-    # Global scale emphasis underline
-    axD.text(0.701, 0.742, 'global scale', fontsize=5.3, fontweight='bold', color=CORAL, ha='center', va='center')
+    axD.text(0.701, 0.742, 'global mean', fontsize=5.3, color=CORAL, ha='center', va='center')
 
-    # Merge & residual update bar
-    axD.add_patch(FancyBboxPatch((0.205, 0.245), 0.552, 0.112, boxstyle='round,pad=0.004,rounding_size=0.018',
-                                 fc=NAVY, ec='none', zorder=3))
-    axD.text(0.481, 0.301, 'Fuse streams  →  bounded patch update', color='white', fontsize=6.4, fontweight='bold', ha='center', va='center', zorder=4)
+    # Clean rectilinear fusion & residual update block (no dark web-UI button)
+    axD.add_patch(Rectangle((0.198, 0.245), 0.566, 0.112, fc='#F8FAFC', ec=NAVY, lw=0.85, zorder=3))
+    axD.text(0.481, 0.301, 'Concatenate streams  →  MLP + bounded update', color=INK, fontsize=5.9, fontweight='bold', ha='center', va='center', zorder=4)
 
     # Loop-back arrow indicating 8 repeated stages
-    axD.plot([0.757, 0.772, 0.772, 0.145, 0.145], [0.301, 0.301, 0.105, 0.105, 0.52], color=STEEL, lw=1.05, ls='--', zorder=2)
-    axD.annotate('', xy=(0.169, 0.52), xytext=(0.145, 0.52), arrowprops=dict(arrowstyle='-|>', color=STEEL, lw=1.05, mutation_scale=9))
-    axD.text(0.460, 0.064, 'Log-material supervision at every stage (no displacement loss)',
-             fontsize=5.8, color=INK2, ha='center', va='center', fontweight='bold')
+    axD.plot([0.764, 0.778, 0.778, 0.145, 0.145], [0.301, 0.301, 0.112, 0.112, 0.525], color=SLATE, lw=0.95, ls='--', zorder=2)
+    axD.annotate('', xy=(0.172, 0.525), xytext=(0.145, 0.525), arrowprops=dict(arrowstyle='-|>', color=SLATE, lw=0.95, mutation_scale=8))
+    axD.text(0.460, 0.068, 'Direct log-material supervision across stages (no displacement loss)',
+             fontsize=5.8, color=INK2, ha='center', va='center')
 
-    # Right: Output & SUGN-lite speed badge
-    axD.annotate('', xy=(0.848, 0.52), xytext=(0.798, 0.52), arrowprops=dict(arrowstyle='-|>', color=TEAL, lw=1.3, mutation_scale=10))
-    draw_iso_box(axD, 0.858, 0.42, 0.082, 0.21, 0.022, 0.050, TEAL, '#35A096', '#00564E', ec=NAVY, lw=0.7)
-    axD.text(0.899, 0.525, '3D\nE, η', fontsize=6.8, fontweight='bold', color='white', ha='center', va='center', zorder=6)
-    axD.add_patch(FancyBboxPatch((0.835, 0.205), 0.155, 0.135, boxstyle='round,pad=0.005,rounding_size=0.018',
-                                 fc='white', ec=TEAL, lw=0.9, ls='--', zorder=3))
-    axD.text(0.912, 0.272, 'SUGN-lite\n9.9× faster', fontsize=5.8, fontweight='bold', color=TEAL, ha='center', va='center', linespacing=1.25)
+    # Right: Output & clean SUGN-lite note
+    axD.annotate('', xy=(0.844, 0.525), xytext=(0.790, 0.525), arrowprops=dict(arrowstyle='-|>', color=NAVY, lw=1.1, mutation_scale=9))
+    axD.add_patch(Rectangle((0.848, 0.425), 0.128, 0.20, fc='#F8FAFC', ec=TEAL, lw=1.0, zorder=4))
+    axD.text(0.912, 0.525, '3D maps\nE, η', fontsize=6.5, fontweight='bold', color=TEAL, ha='center', va='center', zorder=6)
+    axD.add_patch(Rectangle((0.836, 0.215), 0.152, 0.125, fc='white', ec=SLATE, lw=0.65, ls='--', zorder=3))
+    axD.text(0.912, 0.278, 'SUGN-lite\n(no GN solves,\n9.9× faster)', fontsize=5.3, color=INK2, ha='center', va='center', linespacing=1.18)
 
-    # --- E: 3D Recovered Stiffness & Viscosity (Surface 23000) ---
-    section_title(bg, 0.536, 0.462, 'E', '3D lesion recovery (Surface 23000)', (0.986, 'Inclusion · 4 mm'), TEAL)
+    # --- (e) 3D Recovered Stiffness & Viscosity (Surface 23000) ---
+    section_title(bg, 0.536, 0.464, 'e', 'Surface 23000 recovery (inclusion, 4 mm)')
     def mape_pct(est, tru):
         return 100.0 * float(np.mean(np.abs(est / tru - 1.0)))
 
     rows_e = [
-        ('E\n(kPa)', 0, plt.cm.viridis, 32, 65, [35, 50, 65], 0.258),
-        ('η\n(kPa·s)', 1, plt.cm.magma, 3.0, 9.5, [3, 6, 9], 0.060),
+        ('E\n(kPa)', 0, plt.cm.viridis, 32, 65, [35, 50, 65], 0.254),
+        ('η\n(kPa·s)', 1, plt.cm.magma, 3.0, 9.5, [3, 6, 9], 0.042),
     ]
     col_defs = [
         ('Coarse init', coarse_th, INK2),
-        ('SUGN (ours)', pred_sugn, TEAL),
-        ('Ground truth', truth_inc, NAVY),
+        ('SUGN', pred_sugn, TEAL),
+        ('Ground truth', truth_inc, INK),
     ]
     for r_idx, (rlbl, fidx, cmap, lo, hi, ticks, y_bot) in enumerate(rows_e):
-        bg.text(0.550, y_bot + 0.072, rlbl, fontsize=6.4, fontweight='bold', color=NAVY, ha='center', va='center')
+        bg.text(0.550, y_bot + 0.078, rlbl, fontsize=6.4, fontweight='bold', color=INK, ha='center', va='center')
         t_arr = truth_inc[0] if fidx == 0 else truth_inc[0] * truth_inc[1]
         for c_idx, (clbl, th_arr, c_col) in enumerate(col_defs):
-            x_l = 0.580 + c_idx * 0.119
-            axm = fig.add_axes([x_l, y_bot, 0.114, 0.145], frameon=False)
+            x_l = 0.578 + c_idx * 0.120
+            axm = fig.add_axes([x_l, y_bot, 0.116, 0.156], frameon=False)
             vals = th_arr[0] if fidx == 0 else th_arr[0] * th_arr[1]
             x0, x1, y0, y1, _ = draw_3d_surface(
                 axm, z23, vals, cmap, lo, hi, azim=-36, elev=36,
@@ -483,12 +470,9 @@ def build_fig1():
             else:
                 axm.text(0.50, -0.02, 'True contour', transform=axm.transAxes, ha='center', va='top',
                          fontsize=5.8, color=INK2)
-        cax = fig.add_axes([0.942, y_bot + 0.022, 0.011, 0.102])
+        cax = fig.add_axes([0.942, y_bot + 0.026, 0.011, 0.108])
         cb = fig.colorbar(plt.cm.ScalarMappable(mcolors.Normalize(lo, hi), cmap), cax=cax)
         cb.set_ticks(ticks); cb.ax.tick_params(labelsize=5.6, length=1.8, pad=1)
-
-    bg.text(0.758, 0.018, 'T3 (960 cases): 5.99% E · 11.26% η  (beats all 17 primary baselines)',
-            fontsize=6.1, fontweight='bold', color=NAVY, ha='center', va='center')
 
     save_fig(fig, 'fig1_framework')
 
