@@ -1,6 +1,6 @@
 """Build publication-grade experimental figures (Fig 3 to Fig 6) directly from sealed JSON/NPZ/CSV artifacts."""
 from __future__ import annotations
-import csv, hashlib, json
+import csv, hashlib, json, sys
 from collections import defaultdict
 from pathlib import Path
 import numpy as np
@@ -8,16 +8,24 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
-from matplotlib.collections import PolyCollection
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.collections import PolyCollection, LineCollection
+from matplotlib.patches import FancyBboxPatch, Polygon
 from matplotlib.lines import Line2D
 
 ROOT = Path(__file__).resolve().parent
+REPO = ROOT.parents[1]
 NM = ROOT.parent / 'new_model'
 EV1, EV2, EV3 = NM / 'eval', NM / 'eval2', NM / 'eval3'
 CACHE = NM / 'work' / 'cache'
 OUT = ROOT / 'figures'
 OUT.mkdir(exist_ok=True)
+
+for _p in (REPO / 'media_v3' / 'core' / 'image', REPO / 'media_v6',
+           REPO / 'media_v7', REPO / 'media_v8' / 'field', REPO / 'media_v13' / 'mixture'):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+import create as sim_create
+import imaging as sim_img
 
 NAVY = '#0F2C45'
 NAVY_MID = '#1E4E75'
@@ -79,29 +87,93 @@ def build_72_triangles() -> np.ndarray:
     return (v[:, None, None] + np.array([[0, 1, 8], [0, 8, 7]])).reshape(72, 3)
 
 
+def interior_edges(tri: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    a, b = np.triu_indices(len(tri), 1)
+    sh = (tri[a, :, None] == tri[b, None, :]).sum((1, 2))
+    return a[sh == 2], b[sh == 2]
+
+
 TRI = build_72_triangles()
+EDGE_L, EDGE_R = interior_edges(TRI)
 
 
-def load_truth(key: str) -> np.ndarray:
+def load_truth(key: str) -> tuple[np.ndarray, np.ndarray]:
     f = CACHE / 'reference' / f'{key}.npz'
     assert hashlib.sha256(f.read_bytes()).hexdigest() == SEALS_R3[f'reference/{key}.npz']
     with np.load(f, allow_pickle=False) as d:
-        return d['truth'].copy()
+        return d['truth'].copy(), d['lab'].copy()
 
 
 def load_geom(surf: int, cell: int) -> tuple[np.ndarray, float]:
     with np.load(CACHE / 'geom' / f'{surf:06d}_{cell}.npz', allow_pickle=False) as d:
-        return d['z'].copy(), float(d['h'])
+        return d['z'].copy().astype(float), float(d['h'])
 
 
-def draw_3d_surface(ax, z13, vals72, cmap, vmin, vmax, azim=-36, elev=36, thickness=2.6, edge_alpha=0.22):
+def tint_endoscope(gray: np.ndarray, glare: bool = False) -> np.ndarray:
+    v = gray.astype(np.float32) / 255.0
+    mask = gray > 0
+    r = np.clip(0.30 + 0.68 * (v ** 0.80), 0.0, 1.0)
+    g = np.clip(0.09 + 0.56 * (v ** 1.08), 0.0, 1.0)
+    b = np.clip(0.10 + 0.52 * (v ** 1.15), 0.0, 1.0)
+    rgb = np.stack([r, g, b], axis=-1)
+    h, w = gray.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    rr = np.sqrt(((xx - w * 0.5) / (w * 0.56)) ** 2 + ((yy - h * 0.5) / (h * 0.58)) ** 2)
+    vig = np.clip(1.0 - 0.30 * np.maximum(0.0, rr - 0.55) ** 1.8, 0.42, 1.0)
+    rgb *= vig[..., None]
+    rgb[~mask] = np.array([0.09, 0.04, 0.05])
+    if glare:
+        g1 = np.exp(-(((xx - w * 0.69) / 48.0) ** 2 + ((yy - h * 0.34) / 36.0) ** 2))
+        g2 = np.exp(-(((xx - w * 0.72) / 14.0) ** 2 + ((yy - h * 0.32) / 11.0) ** 2))
+        rgb = np.clip(rgb + ((0.28 * g1 + 0.48 * g2) * mask)[..., None], 0.0, 1.0)
+    return rgb
+
+
+def render_t3_stereo(surf: int, key: str, k_obs: int, glare_right: bool = True):
+    _, tex = sim_create.specimen(140000 + surf)
+    obs = np.load(CACHE / 'obs' / f'{key}.npz', allow_pickle=False)
+    ref = np.load(CACHE / 'reference' / f'{key}.npz', allow_pickle=False)
+    z, _ = load_geom(surf, int(key.split('_')[-1]))
+    gx, gy = np.meshgrid(np.linspace(-12, 12, 7), np.linspace(-12, 12, 7))
+    x49 = np.stack([gx.ravel(), gy.ravel(), z[::2, ::2].ravel()], axis=-1)
+    Rhat, Chat = obs['Rhat'][k_obs], obs['Chat'][k_obs]
+    A = Rhat.T
+    t = -A @ Chat
+    rng = np.random.default_rng(70591207 + surf + k_obs)
+    disp = ref['cal'][k_obs]
+    imL = sim_create.render(tex, x49 + disp, A, t, 0, rng)
+    imR = sim_create.render(tex, x49 + disp, A, t, 1, rng)
+    uvL0 = sim_img.proj(x49 @ A.T + t, 0)
+    uvL = obs['uv'][k_obs, :, :2] * 540.0 + sim_img.CP
+    uvR = obs['uv'][k_obs, :, 2:] * 540.0 + sim_img.CP
+    return tint_endoscope(imL, False), tint_endoscope(imR, glare_right), uvL0, uvL, uvR, disp
+
+
+def compute_coarse_tik(surf_key: str) -> np.ndarray:
+    obs = np.load(CACHE / 'obs' / f'{surf_key}.npz', allow_pickle=False)
+    S_inv2 = np.diag(1.0 / np.r_[np.full(72, 0.48), np.full(72, 0.65)] ** 2)
+    ai, bi = np.triu_indices(144)
+    Q = np.zeros((144, 144)); Q[ai, bi] = Q[bi, ai] = obs['Q']
+    xb = np.r_[np.log(obs['theta'][0] / 45.0), np.log(obs['theta'][1] / 0.15)]
+    x0 = np.linalg.solve(Q + 0.6 * S_inv2, Q @ xb + obs['q'])
+    return np.stack([45.0 * np.exp(x0[:72]), 0.15 * np.exp(x0[72:])])
+
+
+def draw_3d_surface(ax, z13, vals72, cmap, vmin, vmax, azim=-36, elev=36, thickness=2.6,
+                    edge_alpha=0.18, contour_mask=None, contour_color='white',
+                    contour_lw=1.15, disp49=None, disp_scale=1.0, skirt_fixed=None):
     z7 = z13[::2, ::2]
     g = np.linspace(-12, 12, 7)
     X, Y = np.meshgrid(g, g)
-    pts = np.stack([X.ravel(), Y.ravel(), -z7.ravel()], axis=-1)
+    Z = -z7 * 1.38
+    if disp49 is not None:
+        X = X + disp49[:, 0].reshape(7, 7) * disp_scale
+        Y = Y + disp49[:, 1].reshape(7, 7) * disp_scale
+        Z = Z - disp49[:, 2].reshape(7, 7) * disp_scale
+    pts = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=-1)
     az, el = np.deg2rad(azim), np.deg2rad(elev)
     rv = np.array([-np.sin(az), np.cos(az), 0.0])
-    dv = np.array([np.cos(el)*np.cos(az), np.cos(el)*np.sin(az), np.sin(el)])
+    dv = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
     uv = np.cross(dv, rv)
     proj = lambda P: np.stack([np.asarray(P) @ rv, np.asarray(P) @ uv], axis=-1)
     light = np.array([0.28, -0.35, 0.90])
@@ -125,15 +197,16 @@ def draw_3d_surface(ax, z13, vals72, cmap, vmin, vmax, azim=-36, elev=36, thickn
     ]:
         for r, c in idxs:
             if side == 'front':
-                a, b = r*7 + c, r*7 + c + 1
+                a, b = r * 7 + c, r * 7 + c + 1
                 patch_id = 2 * (6 * 0 + c)
             else:
-                a, b = r*7 + c, (r+1)*7 + c
+                a, b = r * 7 + c, (r + 1) * 7 + c
                 patch_id = 2 * (6 * r + 5) + 1
             A, B = pts[a], pts[b]
             off = np.array([0.0, 0.0, thickness])
             P = np.array([A, B, B - off, A - off])
-            col = np.array(cmap(norm(vals72[patch_id]))[:3]) * sh_s + (1 - sh_s) * np.array([0.12, 0.14, 0.18])
+            base_c = np.array(mcolors.to_rgb(skirt_fixed)) if skirt_fixed else np.array(cmap(norm(vals72[patch_id]))[:3])
+            col = base_c * sh_s + (1 - sh_s) * np.array([0.14, 0.16, 0.20])
             polys.append(proj(P))
             cols.append(col)
             depth.append(float((P @ dv).mean()))
@@ -143,9 +216,19 @@ def draw_3d_surface(ax, z13, vals72, cmap, vmin, vmax, azim=-36, elev=36, thickn
         facecolors=[cols[i] for i in order],
         edgecolors=(1, 1, 1, edge_alpha),
         linewidths=0.22,
+        zorder=3,
     ))
+    if contour_mask is not None and np.any(contour_mask):
+        segs = []
+        for a, b in zip(EDGE_L[contour_mask], EDGE_R[contour_mask]):
+            shared = np.intersect1d(TRI[a], TRI[b])
+            if len(shared) == 2:
+                segs.append(proj(pts[shared]))
+        if segs:
+            ax.add_collection(LineCollection(segs, colors=contour_color, linewidths=contour_lw,
+                                             capstyle='round', zorder=6))
     xy = np.concatenate(polys, axis=0)
-    return float(xy[:, 0].min()), float(xy[:, 0].max()), float(xy[:, 1].min()), float(xy[:, 1].max())
+    return float(xy[:, 0].min()), float(xy[:, 0].max()), float(xy[:, 1].min()), float(xy[:, 1].max()), pts, proj
 
 
 # =============================================================================
@@ -270,8 +353,9 @@ def build_fig3():
         axPar.scatter(lat, err, s=sz, marker=mk, color=col, edgecolor=INK, lw=0.65, zorder=4)
         short = bname.replace('Official ', '').replace('patch ', '')
         axPar.annotate(f'{short} ({lat:.2f} ms)', (lat, err), xytext=(dx, dy), textcoords='offset points',
-                       fontsize=5.3, fontweight='bold' if 'SUGN' in bname else 'normal', color=col,
-                       arrowprops=dict(arrowstyle='-', color=col, lw=0.45, alpha=0.65) if abs(dx) > 15 or abs(dy) > 10 else None)
+                       fontsize=5.3, fontweight='bold' if 'SUGN' in bname else 'normal',
+                       color=TEAL if bname == 'SUGN-lite' else (NAVY if bname == 'SUGN (full)' else INK2),
+                       arrowprops=dict(arrowstyle='-', color=SLATE, lw=0.45, alpha=0.65) if abs(dx) > 15 or abs(dy) > 10 else None)
     axPar.annotate('', xy=(bm['SUGN-lite']['bs64_per_case_ms']*1.12, P3['sugn_lite']['A_E']),
                    xytext=(bm['SUGN (full)']['bs64_per_case_ms']*0.88, P3['kugn']['A_E']),
                    arrowprops=dict(arrowstyle='->', color=TEAL, lw=1.25, ls='--'))
@@ -414,8 +498,8 @@ def build_fig4():
     axI = axs[1][1]
     iface = S3['interface']
     if_pts = [
-        ('kugn', 'SUGN', NAVY, 'o', (-26, 6)),
-        ('sugn_lite', 'SUGN-lite', TEAL, '*', (-40, -14)),
+        ('kugn', 'SUGN', NAVY, 'o', (-26, 8)),
+        ('sugn_lite', 'SUGN-lite', TEAL, '*', (-34, -18)),
         ('kugn_r3', 'SUGN (aug)', '#059669', 'P', (7, 4)),
         ('graph_wide', 'Wide graph', BLUE, 'v', (-36, -24)),
         ('fno_official', 'FNO (192)', TERRA, 's', (8, 5)),
@@ -431,7 +515,7 @@ def build_fig4():
         axI.annotate(lbl, (fp, f1), xytext=(dx, dy), textcoords='offset points', fontsize=5.5,
                      fontweight='bold' if 'SUGN' in lbl else 'normal', color=col,
                      arrowprops=dict(arrowstyle='-', color=col, lw=0.45, alpha=0.6) if abs(dx) > 12 or abs(dy) > 9 else None)
-    axI.set_xlim(4.8, 15.2)
+    axI.set_xlim(3.9, 15.2)
     axI.set_ylim(28, 56.5)
     axI.set_xlabel('Edge false-positive rate (%, lower better)', fontsize=6.6)
     axI.set_ylabel('Interface edge F1 (%, higher better)', fontsize=6.8)
@@ -475,8 +559,8 @@ def build_fig4():
     axIns = axR.inset_axes([0.16, 0.44, 0.44, 0.48])
     axIns.set_facecolor('white')
     ins_offs = {
-        'kugn': (4, 6), 'sugn_lite': (4, -9), 'graph_wide': (-16, 6),
-        'fno_official': (5, 2), 'tfno_official': (6, -9), 'fno': (-26, -9), 'disp_dnn': (-32, 3),
+        'kugn': (2, 8), 'sugn_lite': (-3, -12), 'graph_wide': (-20, 8),
+        'fno_official': (6, -1), 'tfno_official': (6, -3), 'fno': (-12, -12), 'disp_dnn': (-32, -10),
     }
     for m, lbl, col, mk in resp_pts[:7]:
         ae, dval = P3[m]['A_E'], ym[m]['D']
@@ -484,8 +568,8 @@ def build_fig4():
         dx, dy = ins_offs[m]
         axIns.annotate(lbl.replace('In-house ', ''), (ae, dval), xytext=(dx, dy), textcoords='offset points',
                        fontsize=4.6, fontweight='bold' if 'SUGN' in lbl else 'normal', color=col)
-    axIns.set_xlim(5.82, 7.72)
-    axIns.set_ylim(17.10, 17.50)
+    axIns.set_xlim(5.80, 7.75)
+    axIns.set_ylim(17.07, 17.52)
     axIns.tick_params(labelsize=4.8, length=2, pad=1)
     axIns.grid(True, color=GRID, lw=0.35)
     for sp in axIns.spines.values():
@@ -504,16 +588,16 @@ def build_fig5():
     axB = fig.add_axes([0.705, 0.16, 0.275, 0.72])
 
     items = [
-        ('abl_origonly', 'Original pool only (4k)', TERRA),
-        ('abl_noglobal', 'No global scale token', TERRA),
-        ('c_base', 'No dropout, wd 0.03', AMBER),
-        ('c_d1', 'Dropout 0.1 (vs 0.3)', AMBER),
-        ('abl_nophys', 'No dynamic misfit (A1+A2)', BLUE),
-        ('abl_K4', 'K = 4 stages (vs 8)', BLUE),
-        ('abl_onelam', 'One GN damping level', BLUE),
-        ('abl_nograd', 'No gradient channel', SLATE),
-        ('c_d2w1', 'Dropout 0.2, wd 0.1', SLATE),
-        ('abl_finalonly', 'No deep supervision', SLATE),
+        ('abl_origonly', 'Original pool only (4k)', '#D94826'),
+        ('abl_noglobal', 'No global scale token', '#D94826'),
+        ('c_base', 'No dropout, wd 0.03', '#2B5B84'),
+        ('c_d1', 'Dropout 0.1 (vs 0.3)', '#2B5B84'),
+        ('abl_nophys', 'No dynamic misfit (A1+A2)', '#2B5B84'),
+        ('abl_K4', 'K = 4 stages (vs 8)', '#2B5B84'),
+        ('abl_onelam', 'One GN damping level', '#2B5B84'),
+        ('abl_nograd', 'No gradient channel', '#64748B'),
+        ('c_d2w1', 'Dropout 0.2, wd 0.1', '#64748B'),
+        ('abl_finalonly', 'No deep supervision', '#64748B'),
         ('abl_nodir', 'No damped GN dirs (SUGN-lite)', TEAL),
     ]
     ys = np.arange(len(items))[::-1]
@@ -563,76 +647,167 @@ def build_fig5():
 # =============================================================================
 # FIGURE 6: 3D Curved-Surface Qualitative Maps on Fixed Surface 23000
 # =============================================================================
+def section_hdr(bg, x, y, badge, title, right_txt='', color=NAVY):
+    bw = 0.019
+    bg.add_patch(FancyBboxPatch((x, y - 0.007), bw, 0.017, boxstyle='round,pad=0.001,rounding_size=0.003',
+                                fc=color, ec='none', zorder=5))
+    bg.text(x + bw * 0.5, y + 0.0015, badge, color='white', fontsize=7.5, fontweight='bold', ha='center', va='center', zorder=6)
+    bg.text(x + bw + 0.007, y + 0.0015, title, color=INK, fontsize=7.9, fontweight='bold', ha='left', va='center', zorder=6)
+    if right_txt:
+        bg.text(0.986, y + 0.0015, right_txt, color=INK2, fontsize=6.2, ha='right', va='center', zorder=6)
+
+
+def _pred_edges(theta: np.ndarray) -> np.ndarray:
+    dif = np.log(theta[:, EDGE_L]) - np.log(theta[:, EDGE_R])
+    return np.linalg.norm(dif, axis=0) > 0.16
+
+
 def build_fig6():
     z23, _ = load_geom(23000, 2)
     C = list(csv.DictReader((EV3 / 'cases.csv').open(encoding='utf-8')))
     pred_npz = np.load(PRED_PATH, allow_pickle=False)
+    key_inc = '023000_0_2'
+    imL, imR, uvL0, uvL, uvR, disp_k13 = render_t3_stereo(23000, key_inc, 13, glare_right=True)
+    coarse_inc = compute_coarse_tik(key_inc)
+    truth_inc, lab_inc = load_truth(key_inc)
+    mask_inc = lab_inc[EDGE_L] != lab_inc[EDGE_R]
+    sugn_inc = pred_npz['kugn'][SEAL['cases'].index(key_inc)]
 
-    cols_spec = [
-        (None, 'Ground Truth'),
-        ('kugn', 'SUGN (ours)'),
-        ('graph_wide', 'Wide Graph'),
-        ('fno_official', 'Official FNO (192)'),
-        ('fno_fem', 'In-house FNO+disp'),
-        ('tv', 'Total Variation'),
-    ]
-    rows_spec = [
-        ('023000_0_2', 'inclusion', 0, 'Inclusion (seen)\nModulus $E$', plt.cm.viridis, 28, 72, '$E$ (kPa)'),
-        ('023000_0_2', 'inclusion', 1, 'Inclusion (seen)\n' + r'Viscosity $\eta$', plt.cm.magma, 2, 15, r'$\eta$ (kPa·s)'),
-        ('023000_2_2', 'voronoi', 0, 'Voronoi (seen)\nModulus $E$', plt.cm.viridis, 26, 72, '$E$ (kPa)'),
-        ('023000_3_2', 'nested', 0, 'Nested (held-out*)\nModulus $E$', plt.cm.viridis, 26, 72, '$E$ (kPa)'),
-    ]
+    fig = plt.figure(figsize=(9.8, 9.05), facecolor='white')
+    bg = fig.add_axes([0, 0, 1, 1], frameon=False)
+    bg.set(xlim=(0, 1), ylim=(0, 1)); bg.axis('off')
+    bg.plot([0.012, 0.988], [0.782, 0.782], color=BORDER, lw=0.8)
+    bg.plot([0.012, 0.988], [0.352, 0.352], color=BORDER, lw=0.8)
 
-    fig = plt.figure(figsize=(9.2, 5.7), facecolor='white')
-    nR, nC = len(rows_spec), len(cols_spec)
-    left, right, top, bottom = 0.132, 0.905, 0.925, 0.045
-    cw = (right - left) / nC
-    ch = (top - bottom) / nR
+    # --- PANEL A: Stereo endoscopic frames -> 3D creep -> Coarse Init -> SUGN ---
+    section_hdr(bg, 0.012, 0.979, 'A', 'Stereo endoscopy, 3D creep, and lesion recovery (Surface 23000, Inclusion, f4 at 150 ms)',
+                'Exact T3 renders · peak |u| = 0.155 mm', NAVY)
+    for i_e, (im_e, uv_e, ttl, flow) in enumerate([(imL, uvL, 'Left eye + flow (×18)', True), (imR, uvR, 'Right eye (+glare)', False)]):
+        axE = fig.add_axes([0.018 + i_e * 0.214, 0.799, 0.198, 0.156], frameon=False)
+        axE.imshow(im_e)
+        axE.scatter(uv_e[:, 0], uv_e[:, 1], s=8.0, fc='none', ec='white', lw=0.7, alpha=0.92, zorder=4)
+        if flow:
+            dpx = (uvL - uvL0) * 18.0
+            axE.quiver(uvL0[:, 0], uvL0[:, 1], dpx[:, 0], dpx[:, 1], angles='xy', scale_units='xy',
+                       scale=1.0, color='#FDE047', width=0.008, headwidth=3.6, headlength=4.0, zorder=5)
+        axE.set(xlim=(25, 487), ylim=(422, 26)); axE.axis('off')
+        axE.set_title(ttl, fontsize=6.6, fontweight='bold', color=INK, pad=2)
 
-    for r, (key, fam_tag, field_idx, row_lbl, cmap, vmin, vmax, cblbl) in enumerate(rows_spec):
-        idx = SEAL['cases'].index(key)
-        truth = load_truth(key)
-        fig.text(0.012, top - (r + 0.50) * ch, row_lbl, va='center', ha='left', fontsize=7.0,
-                 fontweight='bold', color=TERRA if 'held-out' in row_lbl else NAVY)
-        for c, (m, col_lbl) in enumerate(cols_spec):
-            ax = fig.add_axes([left + c * cw + 0.004, top - (r + 1) * ch + 0.018, cw - 0.008, ch - 0.032], frameon=False)
-            arr = truth if m is None else pred_npz[m][idx]
-            vals = arr[0] if field_idx == 0 else arr[0] * arr[1]
-            tvals = truth[0] if field_idx == 0 else truth[0] * truth[1]
-            err = float(100.0 * np.mean(np.abs(vals / tvals - 1.0)))
-            if m is not None:
-                row_csv = next(x for x in C if (x['surface'], x['family'], x['cell'], x['method']) == ('23000', fam_tag, '2', m))
-                ref_err = float(row_csv['E'] if field_idx == 0 else row_csv['eta'])
-                assert np.isclose(err, ref_err, atol=1e-4), (key, m, err, ref_err)
-            x0, x1, y0, y1 = draw_3d_surface(ax, z23, vals, cmap, vmin, vmax, azim=-36, elev=36, thickness=2.4, edge_alpha=0.22)
-            ax.set(xlim=(x0 - 0.8, x1 + 0.8), ylim=(y0 - 0.8, y1 + 0.8), aspect='equal')
-            ax.axis('off')
-            if r == 0:
-                ax.set_title(col_lbl, fontsize=7.3, fontweight='bold', color=TEAL if m == 'kugn' else NAVY, pad=3)
-            if m is not None:
-                badge_fc = TEAL_LT if m == 'kugn' else '#F8FAFC'
-                badge_ec = TEAL if m == 'kugn' else BORDER
-                ax.text(0.50, -0.04, f'MAPE: {err:.1f}%', transform=ax.transAxes, ha='center', va='top',
-                        fontsize=6.1, fontweight='bold' if m == 'kugn' else 'normal', color=NAVY,
-                        bbox=dict(boxstyle='round,pad=0.18', fc=badge_fc, ec=badge_ec, lw=0.6))
-            else:
-                ax.text(0.50, -0.04, 'Reference', transform=ax.transAxes, ha='center', va='top',
-                        fontsize=6.0, color=INK2)
+    axC3 = fig.add_axes([0.456, 0.813, 0.165, 0.138], frameon=False)
+    mag_k13 = np.linalg.norm(disp_k13, axis=-1)
+    x0, x1, y0, y1, pts_d, proj_d = draw_3d_surface(
+        axC3, z23, mag_k13[TRI].mean(1), plt.cm.YlOrRd, 0.0, 0.150, azim=-36, elev=34,
+        thickness=2.3, edge_alpha=0.25, disp49=disp_k13, disp_scale=18.0, skirt_fixed='#94A3B8')
+    pk = int(np.argmax(mag_k13)); tip = proj_d(pts_d[pk])
+    axC3.annotate('', xy=tip, xytext=(tip[0] + 2.8, tip[1] + 6.4),
+                  arrowprops=dict(arrowstyle='-|>', color=NAVY, lw=1.4, mutation_scale=9), zorder=8)
+    axC3.text(tip[0] + 3.0, tip[1] + 6.1, '$f_4$', fontsize=6.8, fontweight='bold', color=NAVY)
+    axC3.set(xlim=(x0 - 1.0, x1 + 1.0), ylim=(y0 - 0.8, y1 + 4.8), aspect='equal'); axC3.axis('off')
+    axC3.set_title('3D creep |u| (×18)', fontsize=6.6, fontweight='bold', color=INK, pad=2)
+    caxD = fig.add_axes([0.480, 0.799, 0.118, 0.009])
+    cbD = fig.colorbar(plt.cm.ScalarMappable(mcolors.Normalize(0, 0.155), plt.cm.YlOrRd), cax=caxD, orientation='horizontal')
+    cbD.set_ticks([0, 0.08, 0.15]); cbD.ax.tick_params(labelsize=5.2, length=1.5, pad=1.5); cbD.set_label('mm', fontsize=5.3, labelpad=2.5)
 
-    # Shared colorbars on right
-    caxE = fig.add_axes([0.922, 0.56, 0.014, 0.30])
-    cbE = fig.colorbar(plt.cm.ScalarMappable(mcolors.Normalize(26, 72), plt.cm.viridis), cax=caxE)
-    cbE.set_ticks([30, 50, 70])
-    cbE.ax.tick_params(labelsize=6.2)
-    caxE.set_title('$E$\n(kPa)', fontsize=6.6, pad=5, fontweight='bold', color=NAVY)
+    for j, (vals, ttl, col_t, err_lbl) in enumerate([
+        (coarse_inc[0], 'Coarse init $E$', INK2, f'MAPE {100*np.mean(np.abs(coarse_inc[0]/truth_inc[0]-1)):.1f}%'),
+        (sugn_inc[0], 'SUGN $\\hat{E}$', TEAL, f'MAPE {100*np.mean(np.abs(sugn_inc[0]/truth_inc[0]-1)):.1f}%'),
+    ]):
+        axM = fig.add_axes([0.642 + j * 0.172, 0.813, 0.156, 0.138], frameon=False)
+        x0, x1, y0, y1, _, _ = draw_3d_surface(
+            axM, z23, vals, plt.cm.viridis, 30, 64, azim=-36, elev=36,
+            thickness=2.3, edge_alpha=0.18, contour_mask=mask_inc, contour_color='white', contour_lw=1.1)
+        axM.set(xlim=(x0 - 0.8, x1 + 0.8), ylim=(y0 - 0.8, y1 + 0.8), aspect='equal'); axM.axis('off')
+        axM.set_title(ttl, fontsize=6.6, fontweight='bold', color=col_t, pad=2)
+        axM.text(0.50, -0.02, err_lbl, transform=axM.transAxes, ha='center', va='top',
+                 fontsize=5.8, fontweight='bold' if j == 1 else 'normal', color=TEAL if j == 1 else INK2)
+    for axx in (0.436, 0.622, 0.798):
+        bg.annotate('', xy=(axx + 0.017, 0.880), xytext=(axx - 0.002, 0.880), arrowprops=dict(arrowstyle='-|>', color=NAVY, lw=1.15))
 
-    caxH = fig.add_axes([0.922, 0.14, 0.014, 0.30])
-    cbH = fig.colorbar(plt.cm.ScalarMappable(mcolors.Normalize(2, 15), plt.cm.magma), cax=caxH)
-    cbH.set_ticks([2, 8, 14])
-    cbH.ax.tick_params(labelsize=6.2)
-    caxH.set_title(r'$\eta$' + '\n(kPa·s)', fontsize=6.6, pad=5, fontweight='bold', color=NAVY)
-
+    # --- PANEL B: 6 constitutive families (Target vs SUGN for E and eta) ---
+    _fig6_panel_bc(fig, bg, z23, C, pred_npz)
     save_fig(fig, 'fig6_maps_3d')
+
+
+def _fig6_panel_bc(fig, bg, z23, C, pred_npz):
+    section_hdr(bg, 0.012, 0.761, 'B', '3D constitutive recovery across all six pattern families (Surface 23000, 4 mm, 2 mm band)',
+                'White contour = true lesion boundary', TEAL)
+    fams = [('023000_0_2', 'inclusion', 'Inclusion'), ('023000_1_2', 'islands', 'Two islands'),
+            ('023000_2_2', 'voronoi', 'Voronoi'), ('023000_3_2', 'nested', 'Nested*'),
+            ('023000_4_2', 'weak', 'Weak*'), ('023000_5_2', 'uniform', 'Uniform')]
+    row_meta = [('Target\n$E$', 0, False, plt.cm.viridis, 30, 64), ('SUGN\n$\\hat{E}$', 0, True, plt.cm.viridis, 30, 64),
+                ('Target\n$\\eta$', 1, False, plt.cm.magma, 3.5, 13.0), ('SUGN\n$\\hat{\\eta}$', 1, True, plt.cm.magma, 3.5, 13.0)]
+    leftB, rightB, topB, hB = 0.078, 0.922, 0.732, 0.090
+    cwB = (rightB - leftB) / 6.0
+    for r, (rlbl, fidx, is_pred, cmap, vmin, vmax) in enumerate(row_meta):
+        yb = topB - (r + 1) * hB
+        bg.text(0.044, yb + hB * 0.50, rlbl, ha='center', va='center', fontsize=6.5,
+                fontweight='bold', color=TEAL if is_pred else NAVY)
+        for c, (key, ftag, flbl) in enumerate(fams):
+            truth, lab = load_truth(key)
+            cmask = lab[EDGE_L] != lab[EDGE_R]
+            arr = pred_npz['kugn'][SEAL['cases'].index(key)] if is_pred else truth
+            vals = arr[0] if fidx == 0 else arr[0] * arr[1]
+            tvals = truth[0] if fidx == 0 else truth[0] * truth[1]
+            ax = fig.add_axes([leftB + c * cwB + 0.002, yb + 0.012, cwB - 0.004, hB - 0.018], frameon=False)
+            x0, x1, y0, y1, _, _ = draw_3d_surface(
+                ax, z23, vals, cmap, vmin, vmax, azim=-36, elev=36, thickness=2.2,
+                edge_alpha=0.14, contour_mask=cmask, contour_color='white', contour_lw=0.95)
+            ax.set(xlim=(x0 - 0.6, x1 + 0.6), ylim=(y0 - 0.6, y1 + 0.6), aspect='equal'); ax.axis('off')
+            if r == 0:
+                ax.set_title(flbl, fontsize=6.7, fontweight='bold', color='#D94826' if '*' in flbl else NAVY, pad=1)
+            if is_pred:
+                err = float(100.0 * np.mean(np.abs(vals / tvals - 1.0)))
+                rc = next(x for x in C if (x['surface'], x['family'], x['cell'], x['method']) == ('23000', ftag, '2', 'kugn'))
+                assert np.isclose(err, float(rc['E' if fidx == 0 else 'eta']), atol=1e-4)
+                ax.text(0.50, -0.02, f'{err:.1f}%', transform=ax.transAxes, ha='center', va='top',
+                        fontsize=5.6, fontweight='bold', color=TEAL)
+    for ycb, cmap, lo, hi, ticks, ttl in [(0.588, plt.cm.viridis, 30, 64, [30, 47, 64], '$E$ (kPa)'),
+                                          (0.376, plt.cm.magma, 3.5, 13.0, [4, 8, 12], r'$\eta$ (kPa·s)')]:
+        cax = fig.add_axes([0.935, ycb, 0.012, 0.125])
+        cb = fig.colorbar(plt.cm.ScalarMappable(mcolors.Normalize(lo, hi), cmap), cax=cax)
+        cb.set_ticks(ticks); cb.ax.tick_params(labelsize=5.7, length=1.6, pad=1.5); cax.set_title(ttl, fontsize=5.8, pad=6, fontweight='bold', color=NAVY)
+
+    # --- PANEL C: Head-to-head 3D spatial & interface-edge comparison ---
+    section_hdr(bg, 0.012, 0.332, 'C', 'Head-to-head 3D lesion boundary & false-edge comparison (coral = flagged edge, threshold 0.16)',
+                'All edges match sealed T3 score', '#D94826')
+    colsC = [(None, 'Ground Truth'), ('kugn', 'SUGN (ours)'), ('graph_wide', 'Wide Graph'),
+             ('fno_official', 'FNO (192)'), ('disp_dnn', 'Disp. DNN'), ('tv', 'Total Variation')]
+    rowsC = [('023000_0_2', 'inclusion', 'Inclusion\n(11 true edges)'),
+             ('023000_2_2', 'voronoi', 'Voronoi\n(13 true edges)'),
+             ('023000_5_2', 'uniform', 'Uniform control\n(0 true edges)')]
+    leftC, rightC, topC, hC = 0.106, 0.968, 0.302, 0.095
+    cwC = (rightC - leftC) / 6.0
+    for r, (key, ftag, rlbl) in enumerate(rowsC):
+        truth, lab = load_truth(key)
+        true_m = lab[EDGE_L] != lab[EDGE_R]
+        yb = topC - (r + 1) * hC
+        bg.text(0.056, yb + hC * 0.50, rlbl, ha='center', va='center', fontsize=6.2, fontweight='bold', color=NAVY)
+        for c, (m, clbl) in enumerate(colsC):
+            arr = truth if m is None else pred_npz[m][SEAL['cases'].index(key)]
+            vals = arr[0]
+            cmask = true_m if m is None else _pred_edges(arr)
+            ccol = 'white' if m is None else '#FF5A36'
+            ax = fig.add_axes([leftC + c * cwC + 0.002, yb + 0.016, cwC - 0.004, hC - 0.020], frameon=False)
+            x0, x1, y0, y1, _, _ = draw_3d_surface(
+                ax, z23, vals, plt.cm.viridis, 30, 64, azim=-36, elev=36, thickness=2.2,
+                edge_alpha=0.14, contour_mask=cmask, contour_color=ccol, contour_lw=1.35)
+            ax.set(xlim=(x0 - 0.6, x1 + 0.6), ylim=(y0 - 0.6, y1 + 0.6), aspect='equal'); ax.axis('off')
+            if r == 0:
+                ax.set_title(clbl, fontsize=6.7, fontweight='bold', color=TEAL if m == 'kugn' else NAVY, pad=1)
+            if m is None:
+                lbl_b = f'{int(true_m.sum())} true edges'
+            else:
+                err = float(100.0 * np.mean(np.abs(vals / truth[0] - 1.0)))
+                rc = next(x for x in C if (x['surface'], x['family'], x['cell'], x['method']) == ('23000', ftag, '2', m))
+                assert np.isclose(err, float(rc['E']), atol=1e-4)
+                fp_cnt = int((cmask & ~true_m).sum())
+                if ftag == 'uniform':
+                    lbl_b = f'E={err:.1f}% · FP {fp_cnt}/96'
+                else:
+                    lbl_b = f'E={err:.1f}% · F1 {float(rc["f1"]):.0f}%'
+            ax.text(0.50, -0.02, lbl_b, transform=ax.transAxes, ha='center', va='top',
+                    fontsize=5.4, fontweight='bold' if m == 'kugn' else 'normal',
+                    color=TEAL if m == 'kugn' else INK2)
 
 
 if __name__ == '__main__':

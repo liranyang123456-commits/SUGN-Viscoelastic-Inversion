@@ -55,7 +55,7 @@ pip install -r requirements.txt
 python -c "import pandas as pd; print(pd.read_csv('results/comparison_T3.csv').to_string())"
 
 # Inspect the synchronized RTX 5090 GPU latency & VRAM benchmark
-python -c "import json; print(json.dumps(json.load(open('results/inference_benchmark.json')), indent=2))"
+python -c "import json; print(json.dumps(json.load(open('results/round3/inference_benchmark.json')), indent=2))"
 ```
 
 The stereo–inertial palpation front-end simulator follows the physical USB gyroscope noise/timing profile implemented in our open-source [`EGO_Mo`](https://github.com/liranyang123456-commits/EGO_Mo) package (v1.1.0).
